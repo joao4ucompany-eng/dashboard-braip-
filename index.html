@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Dashboard Braip Elite</title>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+}
+
+body{
+background:#020617;
+color:white;
+font-family:Arial;
+padding:20px;
+}
+
+h1{
+color:#22c55e;
+margin-bottom:20px;
+}
+
+.box{
+background:#0f172a;
+padding:20px;
+border-radius:20px;
+margin-bottom:20px;
+border:1px solid #1e293b;
+}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+gap:20px;
+}
+
+.card{
+background:#111827;
+padding:20px;
+border-radius:18px;
+}
+
+.card h2{
+font-size:15px;
+margin-bottom:10px;
+color:#94a3b8;
+}
+
+.card p{
+font-size:28px;
+font-weight:bold;
+color:#22c55e;
+}
+
+input,button{
+width:100%;
+padding:14px;
+border:none;
+border-radius:12px;
+margin-top:10px;
+background:#1e293b;
+color:white;
+}
+
+button{
+background:#22c55e;
+cursor:pointer;
+font-weight:bold;
+}
+
+table{
+width:100%;
+border-collapse:collapse;
+margin-top:20px;
+font-size:14px;
+}
+
+th{
+background:#1e293b;
+padding:10px;
+text-align:left;
+position:sticky;
+top:0;
+}
+
+td{
+padding:10px;
+border-bottom:1px solid #1e293b;
+}
+
+canvas{
+background:white;
+border-radius:20px;
+padding:15px;
+margin-top:20px;
+max-height:320px;
+width:100% !important;
+}
+
+.graficos{
+display:grid;
+grid-template-columns:1fr 1fr;
+gap:20px;
+}
+
+#verMais{
+margin-top:20px;
+display:none;
+}
+
+.botoesVendedores{
+display:flex;
+flex-wrap:wrap;
+gap:10px;
+margin-top:20px;
+}
+
+.btnVendedor{
+width:auto;
+padding:10px 18px;
+background:#334155;
+border-radius:10px;
+cursor:pointer;
+font-size:14px;
+border:none;
+color:white;
+}
+
+.btnVendedor:hover{
+background:#22c55e;
+}
+
+@media(max-width:900px){
+
+.graficos{
+grid-template-columns:1fr;
+}
+
+table{
+font-size:12px;
+}
+
+}
+
+</style>
+
+</head>
+
+<body>
+
+<h1>DASHBOARD BRAIP ELITE</h1>
+
+<div class="box">
+
+<h2>Importar Planilha</h2>
+
+<input type="file" id="arquivo">
+
+</div>
+
+<div class="box grid">
+
+<div>
+<label>Data Inicial</label>
+<input type="date" id="inicio">
+</div>
+
+<div>
+<label>Data Final</label>
+<input type="date" id="fim">
+</div>
+
+<div>
+
+<button onclick="filtrar()">
+ANALISAR
+</button>
+
+</div>
+
+</div>
+
+<div class="box">
+
+<h2>Filtrar por Vendedor</h2>
+
+<div class="botoesVendedores" id="botoesVendedores">
+
+</div>
+
+</div>
+
+<div class="grid">
+
+<div class="card">
+<h2>Total Inadimplentes</h2>
+<p id="total">0</p>
+</div>
+
+<div class="card">
+<h2>Total Frustrados</h2>
+<p id="frustrados">0</p>
+</div>
+
+<div class="card">
+<h2>Valor Total</h2>
+<p id="valor">R$ 0</p>
+</div>
+
+</div>
+
+<div class="graficos">
+
+<div class="box">
+
+<h2>Top 15 Vendedores com Mais Frustração</h2>
+
+<canvas id="graficoVendedores"></canvas>
+
+</div>
+
+<div class="box">
+
+<h2>Valores Mais Frustrados</h2>
+
+<canvas id="graficoProdutos"></canvas>
+
+</div>
+
+</div>
+
+<div class="box">
+
+<h2>Lista de Inadimplentes</h2>
+
+<div style="overflow:auto;">
+
+<table>
+
+<thead>
+
+<tr>
+<th>Cliente</th>
+<th>Telefone</th>
+<th>Data Pedido</th>
+<th>UTM</th>
+<th>Produto</th>
+<th>Status</th>
+<th>Valor</th>
+</tr>
+
+</thead>
+
+<tbody id="tabela"></tbody>
+
+</table>
+
+</div>
+
+<button id="verMais" onclick="carregarMais()">
+VER MAIS
+</button>
+
+</div>
+
+<script>
+
+let dados = [];
+
+let chart1;
+let chart2;
+
+let filtradosGlobais = [];
+
+let paginaAtual = 0;
+
+let vendedorSelecionado = '';
+
+const itensPorPagina = 100;
+
+function pegarCampo(obj,nome){
+
+return obj[nome]
+||
+obj[nome.toLowerCase()]
+||
+'';
+
+}
+
+function pegarUTM(v){
+
+const chaves = Object.keys(v);
+
+let campoUTM = chaves.find(c =>
+
+c.toLowerCase().includes('utm')
+
+||
+c.toLowerCase().includes('src')
+
+||
+c.toLowerCase().includes('source')
+
+);
+
+if(!campoUTM){
+return '';
+}
+
+let utm = String(v[campoUTM] || '')
+.toLowerCase()
+.trim();
+
+if(utm.includes('utm_source=')){
+
+utm = utm.split('utm_source=')[1];
+
+}
+
+if(utm.includes('&')){
+
+utm = utm.split('&')[0];
+
+}
+
+return utm.trim();
+
+}
+
+document.getElementById('arquivo')
+.addEventListener('change',function(e){
+
+const reader = new FileReader();
+
+reader.onload = function(event){
+
+const data = new Uint8Array(event.target.result);
+
+const workbook = XLSX.read(data,{type:'array'});
+
+const sheet = workbook.Sheets[workbook.SheetNames[0]];
+
+dados = XLSX.utils.sheet_to_json(sheet);
+
+criarBotoesVendedores();
+
+alert('Planilha carregada com sucesso!');
+
+}
+
+reader.readAsArrayBuffer(e.target.files[0]);
+
+});
+
+function criarBotoesVendedores(){
+
+const div = document.getElementById('botoesVendedores');
+
+div.innerHTML = '';
+
+const vendedores = [...new Set(
+
+dados.map(v => pegarUTM(v)).filter(Boolean)
+
+)];
+
+const btnTodos = document.createElement('button');
+
+btnTodos.className = 'btnVendedor';
+
+btnTodos.innerText = 'TODOS';
+
+btnTodos.onclick = function(){
+
+vendedorSelecionado = '';
+
+filtrar();
+
+};
+
+div.appendChild(btnTodos);
+
+vendedores.forEach(v => {
+
+const btn = document.createElement('button');
+
+btn.className = 'btnVendedor';
+
+btn.innerText = v.toUpperCase();
+
+btn.onclick = function(){
+
+vendedorSelecionado = v;
+
+filtrar();
+
+};
+
+div.appendChild(btn);
+
+});
+
+}
+
+function filtrar(){
+
+paginaAtual = 0;
+
+const inicio = document.getElementById('inicio').value;
+
+const fim = document.getElementById('fim').value;
+
+const dataInicio = inicio ? new Date(inicio) : null;
+
+const dataFim = fim ? new Date(fim) : null;
+
+filtradosGlobais = dados.filter(venda => {
+
+const status = String(
+
+pegarCampo(venda,'Status')
+
+).toLowerCase();
+
+const utm = pegarUTM(venda);
+
+const dataTexto =
+
+pegarCampo(venda,'Data Venda')
+||
+pegarCampo(venda,'Data')
+||
+pegarCampo(venda,'data');
+
+const dataVenda = new Date(dataTexto);
+
+const ruim =
+
+status.includes('frustr')
+||
+status.includes('pend')
+||
+status.includes('cancel')
+||
+status.includes('charge');
+
+const vendedorOk = vendedorSelecionado
+
+? utm === vendedorSelecionado
+
+: true;
+
+const dataOk = (
+
+(!dataInicio || dataVenda >= dataInicio)
+
+&&
+
+(!dataFim || dataVenda <= dataFim)
+
+);
+
+return ruim && vendedorOk && dataOk;
+
+});
+
+document.getElementById('total').innerText =
+filtradosGlobais.length;
+
+document.getElementById('frustrados').innerText =
+filtradosGlobais.length;
+
+let valorTotal = 0;
+
+filtradosGlobais.forEach(v => {
+
+const valor =
+
+pegarCampo(v,'Valor')
+||
+0;
+
+const numero = parseFloat(
+
+String(valor)
+.replace('R$','')
+.replace(/\./g,'')
+.replace(',','.')
+
+) || 0;
+
+valorTotal += numero;
+
+});
+
+document.getElementById('valor').innerText =
+'R$ '+valorTotal.toFixed(2);
+
+document.getElementById('tabela').innerHTML = '';
+
+carregarMais();
+
+criarGraficoVendedores(filtradosGlobais);
+
+criarGraficoProdutos(filtradosGlobais);
+
+}
+
+function carregarMais(){
+
+const tabela = document.getElementById('tabela');
+
+const inicio = paginaAtual * itensPorPagina;
+
+const fim = inicio + itensPorPagina;
+
+const pagina = filtradosGlobais.slice(inicio,fim);
+
+pagina.forEach(venda => {
+
+const cliente =
+
+pegarCampo(venda,'Comprador')
+||
+pegarCampo(venda,'Cliente')
+||
+'Sem Nome';
+
+const telefone =
+
+pegarCampo(venda,'Telefone')
+||
+pegarCampo(venda,'telefone')
+||
+pegarCampo(venda,'Celular')
+||
+pegarCampo(venda,'WhatsApp')
+||
+'Sem telefone';
+
+let dataPedido =
+
+pegarCampo(venda,'Data Venda')
+||
+pegarCampo(venda,'Data')
+||
+pegarCampo(venda,'data')
+||
+'';
+
+if(dataPedido){
+
+const partes = dataPedido.split(' ')[0].split('-');
+
+if(partes.length === 3){
+
+dataPedido = `${partes[2]}/${partes[1]}/${partes[0]}`;
+
+}
+
+}
+
+const utm = pegarUTM(venda);
+
+const produto =
+
+pegarCampo(venda,'Produto')
+||
+'Sem Produto';
+
+const status =
+
+pegarCampo(venda,'Status')
+||
+'Sem Status';
+
+const valor =
+
+pegarCampo(venda,'Valor')
+||
+'0';
+
+tabela.innerHTML += `
+
+<tr>
+
+<td>${cliente}</td>
+
+<td>${telefone}</td>
+
+<td>${dataPedido}</td>
+
+<td>${utm.toUpperCase()}</td>
+
+<td>${produto}</td>
+
+<td>${status}</td>
+
+<td>${valor}</td>
+
+</tr>
+
+`;
+
+});
+
+paginaAtual++;
+
+if(fim >= filtradosGlobais.length){
+
+document.getElementById('verMais').style.display = 'none';
+
+}else{
+
+document.getElementById('verMais').style.display = 'block';
+
+}
+
+}
+
+function criarGraficoVendedores(lista){
+
+const contagem = {};
+
+lista.forEach(v => {
+
+const nome = pegarUTM(v) || 'sem nome';
+
+contagem[nome] =
+(contagem[nome] || 0) + 1;
+
+});
+
+let nomes = Object.keys(contagem);
+
+let valores = Object.values(contagem);
+
+if(chart1){
+chart1.destroy();
+}
+
+chart1 = new Chart(
+
+document.getElementById('graficoVendedores'),
+
+{
+type:'bar',
+
+data:{
+labels:nomes.map(v => v.toUpperCase()),
+
+datasets:[{
+label:'Frustrações',
+data:valores
+}]
+},
+
+options:{
+responsive:true,
+maintainAspectRatio:false,
+animation:false
+}
+
+}
+
+);
+
+}
+
+function criarGraficoProdutos(lista){
+
+const contagem = {};
+
+lista.forEach(v => {
+
+const valor =
+
+pegarCampo(v,'Valor')
+||
+'0';
+
+contagem[valor] =
+(contagem[valor] || 0) + 1;
+
+});
+
+const labels = Object.keys(contagem);
+
+const valores = Object.values(contagem);
+
+if(chart2){
+chart2.destroy();
+}
+
+chart2 = new Chart(
+
+document.getElementById('graficoProdutos'),
+
+{
+type:'doughnut',
+
+data:{
+labels:labels,
+
+datasets:[{
+data:valores
+}]
+},
+
+options:{
+responsive:true,
+maintainAspectRatio:false,
+animation:false
+}
+
+}
+
+);
+
+}
+
+</script>
+
+</body>
+</html>
